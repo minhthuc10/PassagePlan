@@ -7,7 +7,8 @@ use thiserror::Error;
 
 use route_core::error::CoreError;
 use route_core::exporter::{
-    export_furuno_txt, export_jrc_csv, FurunoExportOptions, JrcExportOptions,
+    export_furuno_txt, export_jrc_csv, format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm,
+    FurunoExportOptions, JrcExportOptions,
 };
 use route_core::geodesy::{
     subdivide_route, ComputedLeg, GeoPoint, RouteComparison, SubdivisionConfig,
@@ -111,6 +112,8 @@ pub struct FfiWaypoint {
     pub name: String,
     pub lat: f64,
     pub lon: f64,
+    pub lat_dmm: String,
+    pub lon_dmm: String,
     pub geometry_type: FfiGeometryType,
     pub turn_radius_nm: Option<f64>,
     pub speed_knots: Option<f64>,
@@ -133,6 +136,8 @@ pub struct FfiRoute {
 pub struct FfiVertexInfo {
     pub lat: f64,
     pub lon: f64,
+    pub lat_dmm: String,
+    pub lon_dmm: String,
     pub distance_from_start_nm: f64,
     pub is_on_leg: bool,
 }
@@ -330,6 +335,8 @@ impl From<Waypoint> for FfiWaypoint {
             name: w.name,
             lat: w.lat,
             lon: w.lon,
+            lat_dmm: format_lat_dd_mm_mmm(w.lat),
+            lon_dmm: format_lon_ddd_mm_mmm(w.lon),
             geometry_type: w.leg.geometry_type.into(),
             turn_radius_nm: w.leg.turn_radius_nm,
             speed_knots: w.leg.speed_knots,
@@ -391,6 +398,8 @@ impl From<VertexInfo> for FfiVertexInfo {
         Self {
             lat,
             lon,
+            lat_dmm: format_lat_dd_mm_mmm(lat),
+            lon_dmm: format_lon_ddd_mm_mmm(lon),
             distance_from_start_nm: v.distance_from_start_nm,
             is_on_leg: v.is_on_leg,
         }

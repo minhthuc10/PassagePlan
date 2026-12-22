@@ -1,68 +1,206 @@
-// SwiftUI (iOS 26+ Liquid Glass) View calling Rust UniFFI bindings (`route_ffi`).
-// Drop the generated `route_ffi.swift` + `RouteFFI.xcframework` into your Xcode target.
-
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+private enum IosCriterionMode: String, CaseIterable, Identifiable {
+    case longitude = "Kinh độ (°)"
+    case latitude = "Vĩ độ (°)"
+    case distance = "Cự ly (NM)"
+    var id: String { rawValue }
+}
+
+private enum IosWpFilterMode: String, CaseIterable, Identifiable {
+    case all = "Tất cả"
+    case generated = "Mới chia"
+    case named = "Có tên"
+    var id: String { rawValue }
+}
+
+private enum IosWorkspaceTab: String, CaseIterable, Identifiable {
+    case waypoints = "Waypoints"
+    case warnings = "Cảnh báo"
+    case jrc = "JRC CSV"
+    case furuno = "Furuno"
+    var id: String { rawValue }
+}
+
+private let demoRtzXml = """
+<?xml version="1.0" encoding="utf-8"?>
+<route version="1.0" xmlns="http://www.cirm.org/RTZ/1/0">
+  <routeInfo routeName="Demo Ocean Passage" />
+  <waypoints>
+    <waypoint id="1" name="Cape Calcanhar">
+      <position lat="-4.7833333" lon="-34.9116667" />
+      <leg geometryType="Loxodrome" />
+    </waypoint>
+    <waypoint id="2" name="Cape Of Good Hope">
+      <position lat="-34.7" lon="18.1183333" />
+      <leg geometryType="Orthodrome" />
+    </waypoint>
+    <waypoint id="3" name="South Madagascar">
+      <position lat="-25.6429421" lon="47.4416201" />
+      <leg geometryType="Loxodrome" />
+    </waypoint>
+    <waypoint id="4" name="Mauritius Off">
+      <position lat="-20.6705" lon="57.993" />
+      <leg geometryType="Loxodrome" />
+    </waypoint>
+    <waypoint id="5" name="Malacca Approach">
+      <position lat="6.045" lon="94.725" />
+      <leg geometryType="Loxodrome" />
+    </waypoint>
+    <waypoint id="6" name="South China Sea S">
+      <position lat="7.5" lon="108.5" />
+      <leg geometryType="Loxodrome" />
+    </waypoint>
+    <waypoint id="7" name="Taiwan Strait S">
+      <position lat="21.6683" lon="120.9833" />
+      <leg geometryType="Loxodrome" />
+    </waypoint>
+  </waypoints>
+</route>
+"""
 
 @MainActor
 final class RouteProcessorViewModel: ObservableObject {
+    @Published var fileName: String?
+    @Published var xmlContent: String?
     @Published var comparison: FfiRouteComparison?
+    @Published var jrcPreview: String = ""
+    @Published var furunoPreview: String = ""
+    @Published var jrcFileURL: URL?
+    @Published var furunoFileURL: URL?
     @Published var errorMessage: String?
-    @Published var stepDeg: Double = 5.0
-    @Published var serviceSpeedKnots: Double = 14.0
+    @Published var statusBanner: String?
+    @Published var selectedWpId: UInt32?
     @Published var bridgeNightMode: Bool = false
 
-    func importAndProcessRTZ(url: URL) {
+    // Subdivision config (full Windows parity)
+    @Published var criterionMode: IosCriterionMode = .longitude
+    @Published var stepText: String = "5"
+    @Published var minLegText: String = "100"
+    @Published var serviceSpeedText: String = "14.0"
+    @Published var gapText: String = "5.0"
+    @Published var onlyGc: Bool = true
+    @Published var insertVertex: Bool = true
+    @Published var subdivideLongRl: Bool = true
+    @Published var rlMaxText: String = "400"
+    @Published var rlTargetText: String = "300"
+
+    // JRC Export Profile
+    @Published var jrcXtdText: String = "0.10"
+    @Published var jrcArrRadText: String = "0.50"
+    @Published var jrcSpeedText: String = "10.5"
+    @Published var jrcTurnRadText: String = "2.50"
+    @Published var jrcRotText: String = "5.50"
+    @Published var jrcTzText: String = "00:00"
+
+    // Furuno Export Profile
+    @Published var furSpeedText: String = "10.0"
+    @Published var furMaxSpeedText: String = "20.0"
+    @Published var furTurnRadText: String = "0.2"
+    @Published var furChnLimitText: String = "500"
+
+    func loadDemoRoute() {
+        fileName = "DemoPassage.rtz"
+        xmlContent = demoRtzXml
+        selectedWpId = nil
+        recompute()
+    }
+
+    func importRTZ(url: URL) {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
         do {
             let xml = try String(contentsOf: url, encoding: .utf8)
-            let config = FfiSubdivisionConfig(
-                criterion: .longitudeDeg(stepDeg: stepDeg),
-                minLegDistanceNm: 100.0,
-                onlyOrthodrome: true,
-                subdivideLongRl: true,
-                rlMaxLegDistanceNm: 400.0,
-                rlTargetLegDistanceNm: 300.0,
-                insertVertex: true,
-                minPointGapNm: 5.0,
-                serviceSpeedKnots: serviceSpeedKnots
-            )
-            // Runs in-process Rust core via UniFFI (sub-millisecond for 200+ WPs)
-            comparison = try processRtzRoute(xmlContent: xml, config: config)
-            errorMessage = nil
+            fileName = url.lastPathComponent
+            xmlContent = xml
+            selectedWpId = nil
+            recompute()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    func exportJRC() -> String? {
-        guard let route = comparison?.subdividedRoute else { return nil }
-        let opts = FfiJrcExportOptions(
-            defaultPortXtdNm: 0.10,
-            defaultStbdXtdNm: 0.10,
-            defaultArrivalRadiusNm: 0.50,
-            defaultSpeedKnots: serviceSpeedKnots,
-            defaultRotDegPerMin: 5.50,
-            defaultTurnRadiusNm: 2.50,
-            timeZone: "00:00",
+    func onCriterionChanged(_ newMode: IosCriterionMode) {
+        criterionMode = newMode
+        let cur = Double(stepText) ?? 5.0
+        if newMode == .distance && cur <= 30.0 {
+            stepText = "300"
+        } else if newMode != .distance && cur > 30.0 {
+            stepText = "5"
+        }
+        recompute()
+    }
+
+    func recompute() {
+        guard let xml = xmlContent else { return }
+
+        let step = max(0.1, Double(stepText) ?? 5.0)
+        let criterion: FfiSubdivisionCriterion
+        switch criterionMode {
+        case .longitude: criterion = .longitudeDeg(stepDeg: step)
+        case .latitude: criterion = .latitudeDeg(stepDeg: step)
+        case .distance: criterion = .distanceNm(stepNm: step)
+        }
+
+        let speedVal = Double(serviceSpeedText)
+        let config = FfiSubdivisionConfig(
+            criterion: criterion,
+            minLegDistanceNm: max(0.0, Double(minLegText) ?? 100.0),
+            onlyOrthodrome: onlyGc,
+            subdivideLongRl: subdivideLongRl,
+            rlMaxLegDistanceNm: max(50.0, Double(rlMaxText) ?? 400.0),
+            rlTargetLegDistanceNm: max(50.0, Double(rlTargetText) ?? 300.0),
+            insertVertex: insertVertex,
+            minPointGapNm: max(0.1, Double(gapText) ?? 5.0),
+            serviceSpeedKnots: (speedVal ?? 0) > 0 ? speedVal : nil
+        )
+
+        do {
+            let cmp = try processRtzRoute(xmlContent: xml, config: config)
+            let jrc = try exportRouteJrcCsv(route: cmp.subdividedRoute, options: buildJrcOptions())
+            let fur = try exportRouteFurunoTxt(route: cmp.subdividedRoute, options: buildFurunoOptions())
+
+            comparison = cmp
+            jrcPreview = jrc
+            furunoPreview = fur
+            errorMessage = nil
+
+            let base = ((fileName ?? cmp.originalRoute.name) as NSString).deletingPathExtension
+            jrcFileURL = writeTempExport(fileName: "\(base)_JRC.csv", content: jrc)
+            furunoFileURL = writeTempExport(fileName: "\(base)_Furuno.txt", content: fur)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func buildJrcOptions() -> FfiJrcExportOptions {
+        let xtd = max(0.01, Double(jrcXtdText) ?? 0.10)
+        return FfiJrcExportOptions(
+            defaultPortXtdNm: xtd,
+            defaultStbdXtdNm: xtd,
+            defaultArrivalRadiusNm: max(0.01, Double(jrcArrRadText) ?? 0.50),
+            defaultSpeedKnots: max(0.5, Double(jrcSpeedText) ?? 10.5),
+            defaultRotDegPerMin: max(0.1, Double(jrcRotText) ?? 5.50),
+            defaultTurnRadiusNm: max(0.05, Double(jrcTurnRadText) ?? 2.50),
+            timeZone: jrcTzText.isEmpty ? "00:00" : jrcTzText,
             timeZoneHemi: "E",
             maxWpNameLen: 32
         )
-        return try? exportRouteJrcCsv(route: route, options: opts)
     }
 
-    func exportFuruno() -> String? {
-        guard let route = comparison?.subdividedRoute else { return nil }
+    private func buildFurunoOptions() -> FfiFurunoExportOptions {
         let now = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: Date())
-        let opts = FfiFurunoExportOptions(
+        let chn = min(99_999, max(10, Int(furChnLimitText) ?? 500))
+        return FfiFurunoExportOptions(
             maxPower: 100,
-            speedMaxKnots: 20.0,
+            speedMaxKnots: max(1.0, Double(furMaxSpeedText) ?? 20.0),
             speedMinKnots: 0.0,
-            defaultSpeedKnots: serviceSpeedKnots,
-            defaultTurnRadiusNm: 0.2,
-            defaultChannelLimitM: 500,
+            defaultSpeedKnots: max(0.5, Double(furSpeedText) ?? 10.0),
+            defaultTurnRadiusNm: max(0.1, Double(furTurnRadText) ?? 0.2),
+            defaultChannelLimitM: UInt32(chn),
             fixedWpNameLen: 8,
             etdYear: UInt32(now.year ?? 2026),
             etdMonth: UInt32(now.month ?? 1),
@@ -70,59 +208,92 @@ final class RouteProcessorViewModel: ObservableObject {
             etdHour: UInt32(now.hour ?? 0),
             etdMinute: UInt32(now.minute ?? 0)
         )
-        return try? exportRouteFurunoTxt(route: route, options: opts)
+    }
+
+    private func writeTempExport(fileName: String, content: String) -> URL? {
+        let safe = fileName.replacingOccurrences(of: "/", with: "_")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe)
+        try? content.write(to: url, atomically: true, encoding: .utf8)
+        return url
     }
 }
 
 struct RouteProcessorView: View {
     @StateObject private var vm = RouteProcessorViewModel()
     @State private var showImporter = false
-    @State private var showExportSheet = false
+    @State private var showSubdivisionConfig = false
+    @State private var showExportProfile = false
+    @State private var activeTab: IosWorkspaceTab = .waypoints
+    @State private var searchQuery = ""
+    @State private var wpFilter: IosWpFilterMode = .all
+
+    private var primaryTint: Color {
+        vm.bridgeNightMode ? .red : .white
+    }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                // Deep ocean or Bridge Red/Black Night Vision backdrop
                 LinearGradient(
                     colors: vm.bridgeNightMode
-                        ? [Color.black, Color(red: 0.16, green: 0.0, blue: 0.0)]
-                        : [Color(red: 0.04, green: 0.12, blue: 0.22), Color(red: 0.08, green: 0.24, blue: 0.38)],
+                        ? [Color.black, Color(red: 0.14, green: 0.0, blue: 0.0)]
+                        : [Color(red: 0.04, green: 0.10, blue: 0.18), Color(red: 0.07, green: 0.20, blue: 0.33)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .ignoresSafeArea()
 
                 ScrollView {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 12) {
+                        subdivisionConfigCard
+                        exportProfileCard
+
+                        if let err = vm.errorMessage {
+                            Text(err)
+                                .font(.caption)
+                                .foregroundStyle(.white)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.red.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
+                        }
+
+                        if let banner = vm.statusBanner {
+                            Text(banner)
+                                .font(.caption)
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        }
+
                         if let cmp = vm.comparison {
-                            comparisonGlassCard(cmp)
-                            warningsSection(cmp.warnings)
-                        } else {
-                            ContentUnavailableView(
-                                "No Passage Plan Loaded",
-                                systemImage: "safari.fill",
-                                description: Text("Import an IEC 61174 (.rtz) file to compute WGS84 RL/GC legs, Vertex, and ECDIS exports.")
+                            kpiStrip(cmp)
+                            exportActionButtons
+                            RouteMiniMapView(
+                                comparison: cmp,
+                                selectedWpId: vm.selectedWpId,
+                                nightVision: vm.bridgeNightMode
                             )
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(.top, 80)
+                            workspaceTabsSection(cmp)
+                        } else {
+                            emptyStateCard
                         }
                     }
-                    .padding()
+                    .padding(12)
+                    .foregroundStyle(primaryTint)
                 }
             }
-            .navigationTitle("Maritime Route")
+            .navigationTitle(vm.fileName ?? "PassagePlan")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Mẫu") { vm.loadDemoRoute() }
                     Button {
                         vm.bridgeNightMode.toggle()
                     } label: {
-                        Image(systemName: vm.bridgeNightMode ? "moon.fill" : "sun.max.fill")
+                        Image(systemName: vm.bridgeNightMode ? "sun.max.fill" : "moon.fill")
                     }
-
-                    Button("Import .rtz") {
-                        showImporter = true
-                    }
-                    .buttonStyle(.borderedProminent)
+                    Button("Mở .rtz") { showImporter = true }
+                        .buttonStyle(.borderedProminent)
                 }
             }
             .fileImporter(
@@ -130,99 +301,346 @@ struct RouteProcessorView: View {
                 allowedContentTypes: [UTType.xml, UTType.data]
             ) { result in
                 if case .success(let url) = result {
-                    vm.importAndProcessRTZ(url: url)
+                    vm.importRTZ(url: url)
                 }
             }
-            .sheet(isPresented: $showExportSheet) {
-                exportSheetView
-                    .presentationDetents([.medium])
-                    .presentationBackground(.ultraThinMaterial)
-            }
         }
     }
 
-    @ViewBuilder
-    private func comparisonGlassCard(_ cmp: FfiRouteComparison) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(cmp.originalRoute.name, systemImage: "point.topleft.down.curvedto.point.bottomright.up")
-                    .font(.headline)
-                Spacer()
-                Text("+\(cmp.addedWaypointsCount) WPs")
-                    .font(.caption.monospacedDigit().bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.thinMaterial, in: Capsule())
-            }
+    // MARK: - Settings Cards
 
-            Divider()
+    private var subdivisionConfigCard: some View {
+        DisclosureGroup(isExpanded: $showSubdivisionConfig) {
+            VStack(spacing: 10) {
+                Picker("Tiêu chí", selection: Binding(
+                    get: { vm.criterionMode },
+                    set: { vm.onCriterionChanged($0) }
+                )) {
+                    ForEach(IosCriterionMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
 
-            HStack {
-                metricBlock(title: "Original (GC/RL)", value: String(format: "%.2f NM", cmp.originalTotalNm))
-                Spacer()
-                metricBlock(title: "Subdivided (RL)", value: String(format: "%.2f NM", cmp.subdividedTotalNm))
-                Spacer()
-                metricBlock(title: "Extra Dist", value: String(format: "+%.2f NM", cmp.extraDistanceNm))
-            }
+                HStack(spacing: 8) {
+                    labeledField("Bước chia", text: $vm.stepText)
+                    labeledField("Ngưỡng GC (NM)", text: $vm.minLegText)
+                }
+                HStack(spacing: 8) {
+                    labeledField("Tốc độ (kn)", text: $vm.serviceSpeedText)
+                    labeledField("Khe Vertex (NM)", text: $vm.gapText)
+                }
 
-            Button {
-                showExportSheet = true
-            } label: {
-                Label("Export to ECDIS (JRC / Furuno)", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
+                Toggle("Chia GC theo bước trên (GC → RL)", isOn: $vm.onlyGc)
+                    .font(.caption)
+                    .onChange(of: vm.onlyGc) { _, _ in vm.recompute() }
+                Toggle("Ưu tiên chèn đúng điểm Vertex", isOn: $vm.insertVertex)
+                    .font(.caption)
+                    .onChange(of: vm.insertVertex) { _, _ in vm.recompute() }
+                Toggle("Tự chia RL dài theo Long/Lat", isOn: $vm.subdivideLongRl)
+                    .font(.caption)
+                    .onChange(of: vm.subdivideLongRl) { _, _ in vm.recompute() }
+
+                if vm.subdivideLongRl {
+                    HStack(spacing: 8) {
+                        labeledField("Ngưỡng RL (NM)", text: $vm.rlMaxText)
+                        labeledField("Mục tiêu (NM)", text: $vm.rlTargetText)
+                    }
+                }
+
+                Button("Áp dụng & Tính lại") { vm.recompute() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
             }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 6)
+            .padding(.top, 8)
+        } label: {
+            Text("Cấu hình chia chặng (\(vm.criterionMode.rawValue): \(vm.stepText) | RL>\(vm.rlMaxText)→\(vm.rlTargetText))")
+                .font(.caption.bold())
         }
-        .padding(18)
-        .foregroundStyle(vm.bridgeNightMode ? Color.red : Color.white)
-        // iOS 26 Liquid Glass surface (fallback to .ultraThinMaterial on iOS 18)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(.white.opacity(0.22), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.28), radius: 18, y: 10)
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    @ViewBuilder
-    private func warningsSection(_ warnings: [FfiRouteWarning]) -> some View {
-        if !warnings.isEmpty {
+    private var exportProfileCard: some View {
+        DisclosureGroup(isExpanded: $showExportProfile) {
             VStack(alignment: .leading, spacing: 8) {
-                Label("Bridge Sanity Check (\(warnings.count))", systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.yellow)
-                ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
-                    Text("• \(warning.message)")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.9))
+                Text("JRC CSV Profile").font(.caption2.bold()).opacity(0.8)
+                HStack(spacing: 8) {
+                    labeledField("XTD (NM)", text: $vm.jrcXtdText)
+                    labeledField("Arr.Rad", text: $vm.jrcArrRadText)
+                    labeledField("Speed", text: $vm.jrcSpeedText)
                 }
+                HStack(spacing: 8) {
+                    labeledField("Turn Rad", text: $vm.jrcTurnRadText)
+                    labeledField("ROT", text: $vm.jrcRotText)
+                    labeledField("TZ", text: $vm.jrcTzText)
+                }
+                Divider()
+                Text("Furuno TXT Profile").font(.caption2.bold()).opacity(0.8)
+                HStack(spacing: 8) {
+                    labeledField("Plan Spd", text: $vm.furSpeedText)
+                    labeledField("Max Spd", text: $vm.furMaxSpeedText)
+                }
+                HStack(spacing: 8) {
+                    labeledField("Turn Rad", text: $vm.furTurnRadText)
+                    labeledField("CHN (m)", text: $vm.furChnLimitText)
+                }
+                Button("Cập nhật Profile") { vm.recompute() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.top, 8)
+        } label: {
+            Text("Cấu hình xuất ECDIS (JRC / Furuno)")
+                .font(.caption.bold())
         }
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func metricBlock(title: String, value: String) -> some View {
+    private func labeledField(_ title: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption2).opacity(0.75)
-            Text(value).font(.subheadline.monospacedDigit().bold())
+            TextField(title, text: text)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption.monospaced())
+                .foregroundStyle(.primary)
+                .keyboardType(.decimalPad)
         }
     }
 
-    private var exportSheetView: some View {
-        VStack(spacing: 16) {
-            Text("ECDIS Export").font(.title3.bold())
-            if let csv = vm.exportJRC() {
-                ShareLink("Export JRC CSV (JAN-9201)", item: csv)
-                    .buttonStyle(.borderedProminent)
+    // MARK: - KPIs & Exports
+
+    private func kpiStrip(_ cmp: FfiRouteComparison) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                kpiBox(
+                    "Waypoints",
+                    "\(cmp.originalRoute.waypoints.count) → \(cmp.subdividedRoute.waypoints.count)",
+                    "+\(cmp.addedWaypointsCount) WP mới"
+                )
+                kpiBox(
+                    "Cự ly gốc",
+                    String(format: "%.2f NM", cmp.originalTotalNm),
+                    cmp.originalRoute.name
+                )
+                kpiBox(
+                    "Sau chia RL",
+                    String(format: "%.2f NM", cmp.subdividedTotalNm),
+                    "Toàn bộ RL"
+                )
+                kpiBox(
+                    "Độ lệch",
+                    String(format: "+%.3f NM", cmp.extraDistanceNm),
+                    cmp.extraTimeHours.map { String(format: "+%.4f%% • +%.2fh", cmp.extraDistancePercent, $0) }
+                        ?? String(format: "+%.4f%%", cmp.extraDistancePercent)
+                )
+                kpiBox(
+                    "VTX / Cảnh báo",
+                    "\(cmp.verticesOnRoute.count) / \(cmp.warnings.count)",
+                    cmp.warnings.isEmpty ? "An toàn" : "Xem tab Cảnh báo"
+                )
             }
-            if let txt = vm.exportFuruno() {
-                ShareLink("Export Furuno TXT (FMD-3300)", item: txt)
+        }
+    }
+
+    private func kpiBox(_ label: String, _ value: String, _ sub: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption2).opacity(0.75)
+            Text(value).font(.subheadline.monospacedDigit().bold())
+            Text(sub).font(.caption2).opacity(0.7).lineLimit(1)
+        }
+        .frame(width: 138, alignment: .leading)
+        .padding(10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var exportActionButtons: some View {
+        HStack(spacing: 10) {
+            if let jrcURL = vm.jrcFileURL {
+                ShareLink(item: jrcURL) {
+                    Label("Xuất JRC (.csv)", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if let furURL = vm.furunoFileURL {
+                ShareLink(item: furURL) {
+                    Label("Xuất Furuno (.txt)", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    // MARK: - 4-Tab Workspace
+
+    private func workspaceTabsSection(_ cmp: FfiRouteComparison) -> some View {
+        VStack(spacing: 10) {
+            Picker("Tab", selection: $activeTab) {
+                ForEach(IosWorkspaceTab.allCases) { tab in
+                    if tab == .warnings {
+                        Text("CB (\(cmp.warnings.count))").tag(tab)
+                    } else {
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+            }
+            .pickerStyle(.segmented)
+
+            switch activeTab {
+            case .waypoints:
+                waypointsTabView(cmp)
+            case .warnings:
+                warningsTabView(cmp.warnings)
+            case .jrc:
+                previewBox(title: "JRC ECDIS CSV (17 cột, CRLF)", content: vm.jrcPreview)
+            case .furuno:
+                previewBox(title: "Furuno ECDIS TXT (Tab-delimited, NAME 8 ký tự)", content: vm.furunoPreview)
+            }
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func waypointsTabView(_ cmp: FfiRouteComparison) -> some View {
+        let wps = cmp.subdividedRoute.waypoints
+        let legs = cmp.subdividedLegs
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let items: [(Int, FfiWaypoint, FfiComputedLeg?)] = wps.enumerated().compactMap { idx, wp in
+            let leg = idx > 0 ? legs[idx - 1] : nil
+            switch wpFilter {
+            case .all: break
+            case .generated: if !wp.isGenerated && !wp.isVertex { return nil }
+            case .named: if wp.name.isEmpty { return nil }
+            }
+            if !q.isEmpty {
+                let hay = "\(idx) \(wp.id) \(wp.name)".lowercased()
+                if !hay.contains(q) { return nil }
+            }
+            return (idx, wp, leg)
+        }
+
+        return VStack(spacing: 8) {
+            TextField("Tìm WP / tên (vd: Long 35, Vertex)...", text: $searchQuery)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+                .foregroundStyle(.primary)
+
+            Picker("Lọc", selection: $wpFilter) {
+                ForEach(IosWpFilterMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            LazyVStack(spacing: 6) {
+                ForEach(items, id: \.1.id) { idx, wp, leg in
+                    let isSelected = vm.selectedWpId == wp.id
+                    Button {
+                        vm.selectedWpId = wp.id
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(String(format: "%03d  %@", idx, wp.name.isEmpty ? "—" : wp.name))
+                                    .font(.caption.bold())
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(wp.isVertex ? "VERTEX" : (wp.isGenerated ? "AUTO-RL" : (idx == 0 ? "DEP" : (wp.geometryType == .orthodrome ? "GC" : "RL"))))
+                                    .font(.caption2.monospaced().bold())
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.thinMaterial, in: Capsule())
+                            }
+                            Text("\(wp.latDmm)   \(wp.lonDmm)")
+                                .font(.caption2.monospaced())
+                            if let leg = leg {
+                                Text(
+                                    String(format: "Co: %05.1f°T  |  Dist: %.2f NM%@", leg.initialCourseDeg, leg.distanceNm, leg.crossesAntimeridian ? "  |  180°" : "")
+                                )
+                                .font(.caption2.monospaced())
+                                .opacity(0.75)
+                            }
+                        }
+                        .padding(9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            isSelected ? Color.cyan.opacity(0.25) : Color.black.opacity(0.22),
+                            in: RoundedRectangle(cornerRadius: 10)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func warningsTabView(_ warnings: [FfiRouteWarning]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if warnings.isEmpty {
+                Text("Tuyến hợp lệ — không phát hiện cảnh báo an toàn.")
+                    .font(.caption)
+                    .opacity(0.8)
+                    .padding(12)
+            } else {
+                ForEach(Array(warnings.enumerated()), id: \.offset) { _, w in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("WP #\(w.waypointId)")
+                            .font(.caption2.monospaced().bold())
+                            .foregroundStyle(.yellow)
+                        Text(w.message)
+                            .font(.caption)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+    }
+
+    private func previewBox(title: String, content: String) -> some View {
+        let previewLines = content.split(separator: "\n", omittingEmptySubsequences: false)
+        let clipped = previewLines.prefix(60).joined(separator: "\n")
+            + (previewLines.count > 60 ? "\n... (\(previewLines.count) dòng tổng cộng)" : "")
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.caption2).opacity(0.8)
+                Spacer()
+                Button("Copy") {
+                    UIPasteboard.general.string = content
+                    vm.statusBanner = "Đã copy nội dung vào clipboard."
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+            ScrollView(.horizontal) {
+                Text(clipped)
+                    .font(.system(size: 10, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+            .padding(8)
+            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var emptyStateCard: some View {
+        VStack(spacing: 12) {
+            ContentUnavailableView(
+                "Chưa nạp tuyến .rtz",
+                systemImage: "safari.fill",
+                description: Text("Mở file IEC 61174 (.rtz) hoặc nạp tuyến mẫu để tính toán WGS84, chia nhỏ GC/RL, xác định Vertex và xuất JRC / Furuno.")
+            )
+            HStack(spacing: 10) {
+                Button("Mở file .rtz") { showImporter = true }
+                    .buttonStyle(.borderedProminent)
+                Button("Nạp tuyến mẫu") { vm.loadDemoRoute() }
                     .buttonStyle(.bordered)
             }
         }
-        .padding()
+        .padding(.vertical, 40)
     }
 }

@@ -2,6 +2,7 @@ package com.maritime.routeprocessor
 
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +21,7 @@ import com.maritime.routeprocessor.ui.RouteProcessorScreen
 
 class MainActivity : ComponentActivity() {
 
-    private var onRtzLoaded: ((String) -> Unit)? = null
+    private var onRtzLoaded: ((fileName: String, xml: String) -> Unit)? = null
     private var pendingExportContent: String? = null
     private var nightVisionMode by mutableStateOf(false)
 
@@ -28,9 +29,16 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
             try {
+                var displayName = "route.rtz"
+                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && cursor.moveToFirst()) {
+                        displayName = cursor.getString(idx) ?: displayName
+                    }
+                }
                 val xml = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 if (xml != null) {
-                    onRtzLoaded?.invoke(xml)
+                    onRtzLoaded?.invoke(displayName, xml)
                 }
             } catch (e: Exception) {
                 Toast.makeText(this, "Cannot read file: ${e.message}", Toast.LENGTH_LONG).show()
@@ -60,13 +68,16 @@ class MainActivity : ComponentActivity() {
             primary = Color(0xFFEF4444),
             onPrimary = Color.Black,
             secondary = Color(0xFFFF8533),
-            secondaryContainer = Color(0xFF2B0707),
+            secondaryContainer = Color(0xFF280606),
             onSecondaryContainer = Color(0xFFFF6B6B),
             background = Color.Black,
             surface = Color(0xFF0C0202),
             surfaceContainerLow = Color(0xFF140404),
+            surfaceVariant = Color(0xFF1E0505),
             onBackground = Color(0xFFFF5C5C),
             onSurface = Color(0xFFFF5C5C),
+            onSurfaceVariant = Color(0xFFCC4444),
+            outline = Color(0xFF6E1717),
         )
 
         setContent {
@@ -88,9 +99,12 @@ class MainActivity : ComponentActivity() {
                         onRtzLoaded = callback
                         openRtzLauncher.launch(arrayOf("*/*"))
                     },
-                    onShareExport = { fileName, content ->
+                    onSaveExport = { fileName, content ->
                         pendingExportContent = content
                         createExportLauncher.launch(fileName)
+                    },
+                    onToast = { msg ->
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                     }
                 )
             }
