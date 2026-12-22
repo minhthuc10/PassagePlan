@@ -4,6 +4,8 @@ on:
   push:
     branches: [ main, master ]
     tags: [ "v*" ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -72,11 +74,30 @@ jobs:
           path: artifacts/PassagePlan-Android.apk
 
   build-ios:
-    name: Build iOS IPA (Unsigned)
-    runs-on: macos-15-intel
+    name: Build iOS IPA (Unsigned - macOS 26 / Xcode 26 / iOS 26 SDK)
+    runs-on: macos-26-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode (26/27) & verify macOS / iOS SDK
+        run: |
+          SELECTED_XCODE=""
+          for app in $(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | sort -V -r); do
+            REAL_APP=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$app")
+            case "$(basename "$REAL_APP" | tr '[:upper:]' '[:lower:]')" in
+              *beta*|*release_candidate*|*rc*) continue ;;
+            esac
+            SELECTED_XCODE="$REAL_APP"
+            break
+          done
+          if [ -n "$SELECTED_XCODE" ]; then
+            echo "Selecting Xcode: $SELECTED_XCODE"
+            sudo xcode-select -s "$SELECTED_XCODE/Contents/Developer"
+          fi
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks | grep -E "iphoneos|macosx"
 
       - name: Install Rust toolchain & iOS target
         uses: dtolnay/rust-toolchain@stable
@@ -98,6 +119,8 @@ jobs:
           mv apps/ios/Generated/route_ffiFFI.modulemap apps/ios/Generated/Headers/module.modulemap
 
       - name: Build iOS static library & XCFramework
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         run: |
           cargo build -p route-ffi --release --target aarch64-apple-ios --lib
           mkdir -p apps/ios/Frameworks
@@ -120,6 +143,8 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CONFIGURATION_BUILD_DIR="$PWD/build/Release-iphoneos" \
             build
+          echo "=== Built App SDK & Xcode Metadata ==="
+          plutil -p build/Release-iphoneos/PassagePlan.app/Info.plist | grep -E "DTXcode|DTSDK|MinimumOSVersion|UIDesignRequiresCompatibility" || true
           mkdir -p build/ipa/Payload
           cp -R build/Release-iphoneos/PassagePlan.app build/ipa/Payload/
           cd build/ipa

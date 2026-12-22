@@ -75,29 +75,31 @@ struct RouteMiniMapView: View {
                         .opacity(0.7)
                 }
                 Spacer()
-                HStack(spacing: 6) {
-                    Button("+") {
-                        scale = min(20.0, scale * 1.35)
-                        lastScale = scale
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                AdaptiveGlassContainer(spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button("+") {
+                            scale = min(20.0, scale * 1.35)
+                            lastScale = scale
+                        }
+                        .adaptiveGlassButtonStyle()
+                        .controlSize(.mini)
 
-                    Button("−") {
-                        scale = max(0.6, scale / 1.35)
-                        lastScale = scale
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                        Button("−") {
+                            scale = max(0.6, scale / 1.35)
+                            lastScale = scale
+                        }
+                        .adaptiveGlassButtonStyle()
+                        .controlSize(.mini)
 
-                    Button("Fit") {
-                        scale = 1.0
-                        lastScale = 1.0
-                        panOffset = .zero
-                        lastPanOffset = .zero
+                        Button("Fit") {
+                            scale = 1.0
+                            lastScale = 1.0
+                            panOffset = .zero
+                            lastPanOffset = .zero
+                        }
+                        .adaptiveGlassButtonStyle()
+                        .controlSize(.mini)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
                 }
             }
 
