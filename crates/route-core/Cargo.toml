@@ -1,0 +1,12 @@
+[package]
+name = "route-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WGS84 maritime route processor: IEC 61174 Annex S RTZ parser, geodesy (RL/GC/Vertex), leg subdivision, and ECDIS exporters."
+
+[dependencies]
+quick-xml.workspace = true
+serde.workspace = true
+geographiclib-rs.workspace = true
+thiserror.workspace = true

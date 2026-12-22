@@ -1,0 +1,24 @@
+[package]
+name = "route-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UniFFI bindings exposing route-core to native Swift (iOS/macOS) and Kotlin (Android)."
+
+[lib]
+name = "route_ffi"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+default = []
+bindgen-cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[dependencies]
+route-core.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true

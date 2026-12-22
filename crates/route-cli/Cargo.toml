@@ -1,0 +1,9 @@
+[package]
+name = "route-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI harness to verify RTZ parsing, WGS84 geodesy, vertex detection, and ECDIS exports."
+
+[dependencies]
+route-core.workspace = true

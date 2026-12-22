@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/route-core",
+    "crates/route-ffi",
+    "crates/route-cli",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# Core domain dependencies
+quick-xml = { version = "0.37", features = ["serialize"] }
+serde = { version = "1.0", features = ["derive"] }
+geographiclib-rs = "0.2"
+thiserror = "2.0"
+
+# Cross-platform FFI bridge (iOS Swift & Android Kotlin)
+uniffi = "0.29"
+
+# Internal crates
+route-core = { path = "crates/route-core" }

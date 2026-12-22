@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="ocean">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maritime Route Processor — WGS84 ECDIS Suite</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24">
+            <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2" />
+            <polygon points="16,5 20,16 12,16" fill="var(--accent-warm)" />
+            <polygon points="16,27 20,16 12,16" fill="currentColor" opacity="0.7" />
+            <circle cx="16" cy="16" r="2.2" fill="var(--bg-surface)" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Maritime Route Processor</h1>
+          <div class="brand-sub">WGS84 Ellipsoid &bull; IEC 61174 RTZ &bull; JRC / Furuno ECDIS</div>
+        </div>
+      </div>
+
+      <div class="file-pill" id="filePill">
+        <span class="pill-dot"></span>
+        <span id="fileNameLabel">Chưa nạp file .rtz</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary" id="btnSample" style="display:none" title="Nạp nhanh file mẫu AtoBviaCVoyage.rtz">
+          Nạp file mẫu
+        </button>
+        <button class="btn btn-primary" id="btnOpenRtz">Mở file .rtz</button>
+        <button class="btn btn-success" id="btnExportJrc" disabled>Xuất JRC (.csv)</button>
+        <button class="btn btn-accent" id="btnExportFuruno" disabled>Xuất Furuno (.txt)</button>
+        <button class="btn btn-ghost" id="btnNightMode" title="Chế độ buồng lái ban đêm (Red/Black Night Vision)">
+          Night Vision
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <div class="workspace">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="dropzone" id="dropzone">
+          <div class="dropzone-title">Kéo &amp; thả file .rtz vào đây</div>
+          <div class="dropzone-hint">Hỗ trợ chuẩn IEC 61174 Annex S (v1.0 / v1.1 / v1.2)</div>
+        </div>
+
+        <section class="panel">
+          <h2 class="panel-title">Chia nhỏ chặng (Auto Subdivision)</h2>
+
+          <label class="field-label">Tiêu chí chia chặng</label>
+          <div class="segmented" id="criterionGroup">
+            <button type="button" class="seg-btn active" data-mode="longitude">Kinh độ (°)</button>
+            <button type="button" class="seg-btn" data-mode="latitude">Vĩ độ (°)</button>
+            <button type="button" class="seg-btn" data-mode="distance">Cự ly (NM)</button>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="inputStep" id="stepLabel">Bước kinh độ (°)</label>
+              <input type="number" id="inputStep" value="5" min="0.5" max="1000" step="0.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="inputMinLeg">Chặng tối thiểu (NM)</label>
+              <input type="number" id="inputMinLeg" value="100" min="0" max="5000" step="10" />
+            </div>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="inputSpeed">Tốc độ tàu (kn)</label>
+              <input type="number" id="inputSpeed" value="14.0" min="1" max="45" step="0.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="inputGap">Khe lọc Vertex (NM)</label>
+              <input type="number" id="inputGap" value="5.0" min="0.5" max="100" step="0.5" />
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkOnlyGc" checked />
+            <span>Chia chặng GC theo bước trên (GC → RL)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkVertex" checked />
+            <span>Ưu tiên chèn đúng điểm Vertex trên chặng</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkLongRl" checked />
+            <span>Tự chia chặng RL dài theo Long / Lat</span>
+          </label>
+
+          <div class="field-grid" style="margin-top: 8px;">
+            <div class="field">
+              <label class="field-label" for="inputRlMax">Ngưỡng RL (NM)</label>
+              <input type="number" id="inputRlMax" value="400" min="50" max="5000" step="50" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="inputRlTarget">Độ dài mục tiêu (NM)</label>
+              <input type="number" id="inputRlTarget" value="300" min="50" max="2000" step="50" />
+            </div>
+          </div>
+        </section>
+
+        <details class="panel collapsible">
+          <summary class="panel-title">Cấu hình xuất JRC CSV</summary>
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="jrcXtd">Port/Stbd XTD (NM)</label>
+              <input type="number" id="jrcXtd" value="0.10" min="0.01" max="10" step="0.05" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="jrcArrRad">Arr. Rad (NM)</label>
+              <input type="number" id="jrcArrRad" value="0.50" min="0.05" max="10" step="0.05" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="jrcSpeed">Speed mặc định (kn)</label>
+              <input type="number" id="jrcSpeed" value="10.5" min="1" max="40" step="0.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="jrcTurnRad">Turn Rad (NM)</label>
+              <input type="number" id="jrcTurnRad" value="2.50" min="0.1" max="10" step="0.1" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="jrcRot">ROT (°/min)</label>
+              <input type="number" id="jrcRot" value="5.50" min="0.5" max="60" step="0.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="jrcTz">Time Zone</label>
+              <input type="text" id="jrcTz" value="00:00" maxlength="5" />
+            </div>
+          </div>
+        </details>
+
+        <details class="panel collapsible">
+          <summary class="panel-title">Cấu hình xuất Furuno TXT</summary>
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="furSpeed">Planned Speed (kn)</label>
+              <input type="number" id="furSpeed" value="10.0" min="1" max="40" step="0.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="furMaxSpeed">Speed Max (kn)</label>
+              <input type="number" id="furMaxSpeed" value="20.0" min="1" max="45" step="0.5" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="furTurnRad">Turn Rad (NM)</label>
+              <input type="number" id="furTurnRad" value="0.2" min="0.1" max="10" step="0.1" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="furChnLimit">CHN Limit (m)</label>
+              <input type="number" id="furChnLimit" value="500" min="50" max="99999" step="50" />
+            </div>
+          </div>
+        </details>
+
+        <div class="status-box" id="statusBox">
+          Sẵn sàng xử lý offline (WGS84 Karney + Loxodrome).
+        </div>
+      </aside>
+
+      <!-- Main Right Pane -->
+      <main class="main-pane">
+        <!-- KPI Cards -->
+        <section class="kpi-row">
+          <div class="kpi-card">
+            <div class="kpi-label">Waypoints</div>
+            <div class="kpi-value" id="kpiWps">—</div>
+            <div class="kpi-sub" id="kpiWpsSub">Chưa nạp tuyến</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Tổng cự ly gốc (GC/RL)</div>
+            <div class="kpi-value" id="kpiOrigDist">—</div>
+            <div class="kpi-sub" id="kpiRouteName">WGS84 Ellipsoid</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Cự ly sau chia (RL)</div>
+            <div class="kpi-value" id="kpiSubDist">—</div>
+            <div class="kpi-sub">Toàn bộ sub-leg dạng RL</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Độ lệch (Extra Dist)</div>
+            <div class="kpi-value" id="kpiExtra">—</div>
+            <div class="kpi-sub" id="kpiEta">ETA chênh lệch: —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Vertex &amp; Cảnh báo</div>
+            <div class="kpi-value" id="kpiAlerts">—</div>
+            <div class="kpi-sub" id="kpiAlertsSub">Sanity Check</div>
+          </div>
+        </section>
+
+        <!-- Offline Interactive Mini-Map -->
+        <section class="map-panel">
+          <div class="map-toolbar">
+            <div class="map-title">
+              <span>Sơ đồ tuyến Offline (Anti-Meridian Safe)</span>
+              <span class="legend">
+                <i class="dot dot-orig"></i>WP gốc
+                <i class="dot dot-gen"></i>WP chia GC→RL
+                <i class="dot dot-vtx"></i>Vertex
+              </span>
+            </div>
+            <div class="map-controls">
+              <button class="btn-mini" id="btnZoomIn" title="Phóng to">+</button>
+              <button class="btn-mini" id="btnZoomOut" title="Thu nhỏ">&minus;</button>
+              <button class="btn-mini" id="btnFitMap" title="Vừa khung tuyến">Fit</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="routeCanvas"></canvas>
+            <div class="map-tooltip" id="mapTooltip" style="display:none"></div>
+            <div class="map-empty" id="mapEmpty">
+              Mở file <strong>.rtz</strong> hoặc kéo thả vào khung bên trái để xem sơ đồ hành trình &amp; điểm Vertex
+            </div>
+          </div>
+        </section>
+
+        <!-- Bottom Tabbed Section -->
+        <section class="tabs-panel">
+          <div class="tab-bar">
+            <div class="tab-buttons">
+              <button class="tab-btn active" data-tab="table">Bảng Waypoints &amp; Chặng</button>
+              <button class="tab-btn" data-tab="warnings">Cảnh báo an toàn <span class="badge" id="warnBadge">0</span></button>
+              <button class="tab-btn" data-tab="jrc">Preview JRC CSV</button>
+              <button class="tab-btn" data-tab="furuno">Preview Furuno TXT</button>
+            </div>
+            <div class="table-filters" id="tableFilters">
+              <input type="search" id="searchWp" placeholder="Tìm WP / tên..." />
+              <select id="filterWpType">
+                <option value="all">Tất cả WP</option>
+                <option value="generated">Chỉ WP mới chia / Vertex</option>
+                <option value="named">Chỉ WP có tên</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tab-content active" id="tab-table">
+            <div class="table-scroll">
+              <table class="wp-table">
+                <thead>
+                  <tr>
+                    <th>WP</th>
+                    <th>Tên Waypoint</th>
+                    <th>Vĩ độ (WGS84)</th>
+                    <th>Kinh độ (WGS84)</th>
+                    <th>Loại</th>
+                    <th class="num">Hướng (°T)</th>
+                    <th class="num">Cự ly (NM)</th>
+                    <th class="num">Bán kính</th>
+                    <th>Ghi chú</th>
+                  </tr>
+                </thead>
+                <tbody id="wpTableBody">
+                  <tr>
+                    <td colspan="9" class="empty-cell">Chưa có dữ liệu tuyến.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="tab-content" id="tab-warnings">
+            <div class="warnings-list" id="warningsList">
+              <div class="empty-cell">Chưa có cảnh báo.</div>
+            </div>
+          </div>
+
+          <div class="tab-content" id="tab-jrc">
+            <div class="preview-toolbar">
+              <span>Định dạng chuẩn JRC ECDIS Route Sheet (17 cột, CRLF, WP bắt đầu từ 000)</span>
+              <button class="btn-mini" id="btnCopyJrc">Copy CSV</button>
+            </div>
+            <pre class="code-preview" id="jrcPreviewText">Chưa có dữ liệu.</pre>
+          </div>
+
+          <div class="tab-content" id="tab-furuno">
+            <div class="preview-toolbar">
+              <span>Định dạng chuẩn Furuno ECDIS Route Table (Tab-delimited, NAME cố định 8 ký tự, CRLF)</span>
+              <button class="btn-mini" id="btnCopyFuruno">Copy TXT</button>
+            </div>
+            <pre class="code-preview" id="furunoPreviewText">Chưa có dữ liệu.</pre>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
