@@ -262,7 +262,10 @@ struct RouteProcessorView: View {
                                 .font(.caption)
                                 .padding(10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                                .adaptiveGlassSurface(
+                                    cornerRadius: 12,
+                                    tint: vm.bridgeNightMode ? .red.opacity(0.22) : nil
+                                )
                         }
 
                         if let cmp = vm.comparison {
@@ -293,7 +296,7 @@ struct RouteProcessorView: View {
                         Image(systemName: vm.bridgeNightMode ? "sun.max.fill" : "moon.fill")
                     }
                     Button("Mở .rtz") { showImporter = true }
-                        .buttonStyle(.borderedProminent)
+                        .adaptiveGlassButtonStyle(prominent: true)
                 }
             }
             .fileImporter(
@@ -305,6 +308,7 @@ struct RouteProcessorView: View {
                 }
             }
         }
+        .preferredColorScheme(.dark)
     }
 
     // MARK: - Settings Cards
@@ -349,7 +353,7 @@ struct RouteProcessorView: View {
                 }
 
                 Button("Áp dụng & Tính lại") { vm.recompute() }
-                    .buttonStyle(.borderedProminent)
+                    .adaptiveGlassButtonStyle(prominent: true)
                     .controlSize(.small)
             }
             .padding(.top, 8)
@@ -386,7 +390,7 @@ struct RouteProcessorView: View {
                     labeledField("CHN (m)", text: $vm.furChnLimitText)
                 }
                 Button("Cập nhật Profile") { vm.recompute() }
-                    .buttonStyle(.bordered)
+                    .adaptiveGlassButtonStyle()
                     .controlSize(.small)
             }
             .padding(.top, 8)
@@ -413,33 +417,35 @@ struct RouteProcessorView: View {
 
     private func kpiStrip(_ cmp: FfiRouteComparison) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                kpiBox(
-                    "Waypoints",
-                    "\(cmp.originalRoute.waypoints.count) → \(cmp.subdividedRoute.waypoints.count)",
-                    "+\(cmp.addedWaypointsCount) WP mới"
-                )
-                kpiBox(
-                    "Cự ly gốc",
-                    String(format: "%.2f NM", cmp.originalTotalNm),
-                    cmp.originalRoute.name
-                )
-                kpiBox(
-                    "Sau chia RL",
-                    String(format: "%.2f NM", cmp.subdividedTotalNm),
-                    "Toàn bộ RL"
-                )
-                kpiBox(
-                    "Độ lệch",
-                    String(format: "+%.3f NM", cmp.extraDistanceNm),
-                    cmp.extraTimeHours.map { String(format: "+%.4f%% • +%.2fh", cmp.extraDistancePercent, $0) }
-                        ?? String(format: "+%.4f%%", cmp.extraDistancePercent)
-                )
-                kpiBox(
-                    "VTX / Cảnh báo",
-                    "\(cmp.verticesOnRoute.count) / \(cmp.warnings.count)",
-                    cmp.warnings.isEmpty ? "An toàn" : "Xem tab Cảnh báo"
-                )
+            AdaptiveGlassContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    kpiBox(
+                        "Waypoints",
+                        "\(cmp.originalRoute.waypoints.count) → \(cmp.subdividedRoute.waypoints.count)",
+                        "+\(cmp.addedWaypointsCount) WP mới"
+                    )
+                    kpiBox(
+                        "Cự ly gốc",
+                        String(format: "%.2f NM", cmp.originalTotalNm),
+                        cmp.originalRoute.name
+                    )
+                    kpiBox(
+                        "Sau chia RL",
+                        String(format: "%.2f NM", cmp.subdividedTotalNm),
+                        "Toàn bộ RL"
+                    )
+                    kpiBox(
+                        "Độ lệch",
+                        String(format: "+%.3f NM", cmp.extraDistanceNm),
+                        cmp.extraTimeHours.map { String(format: "+%.4f%% • +%.2fh", cmp.extraDistancePercent, $0) }
+                            ?? String(format: "+%.4f%%", cmp.extraDistancePercent)
+                    )
+                    kpiBox(
+                        "VTX / Cảnh báo",
+                        "\(cmp.verticesOnRoute.count) / \(cmp.warnings.count)",
+                        cmp.warnings.isEmpty ? "An toàn" : "Xem tab Cảnh báo"
+                    )
+                }
             }
         }
     }
@@ -452,24 +458,29 @@ struct RouteProcessorView: View {
         }
         .frame(width: 138, alignment: .leading)
         .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .adaptiveGlassSurface(
+            cornerRadius: 14,
+            tint: vm.bridgeNightMode ? .red.opacity(0.20) : nil
+        )
     }
 
     private var exportActionButtons: some View {
-        HStack(spacing: 10) {
-            if let jrcURL = vm.jrcFileURL {
-                ShareLink(item: jrcURL) {
-                    Label("Xuất JRC (.csv)", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
+        AdaptiveGlassContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                if let jrcURL = vm.jrcFileURL {
+                    ShareLink(item: jrcURL) {
+                        Label("Xuất JRC (.csv)", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .adaptiveGlassButtonStyle(prominent: true)
                 }
-                .buttonStyle(.borderedProminent)
-            }
-            if let furURL = vm.furunoFileURL {
-                ShareLink(item: furURL) {
-                    Label("Xuất Furuno (.txt)", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
+                if let furURL = vm.furunoFileURL {
+                    ShareLink(item: furURL) {
+                        Label("Xuất Furuno (.txt)", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .adaptiveGlassButtonStyle()
                 }
-                .buttonStyle(.bordered)
             }
         }
     }
@@ -614,7 +625,7 @@ struct RouteProcessorView: View {
                     UIPasteboard.general.string = content
                     vm.statusBanner = "Đã copy nội dung vào clipboard."
                 }
-                .buttonStyle(.bordered)
+                .adaptiveGlassButtonStyle()
                 .controlSize(.mini)
             }
             ScrollView(.horizontal) {
@@ -634,11 +645,13 @@ struct RouteProcessorView: View {
                 systemImage: "safari.fill",
                 description: Text("Mở file IEC 61174 (.rtz) hoặc nạp tuyến mẫu để tính toán WGS84, chia nhỏ GC/RL, xác định Vertex và xuất JRC / Furuno.")
             )
-            HStack(spacing: 10) {
-                Button("Mở file .rtz") { showImporter = true }
-                    .buttonStyle(.borderedProminent)
-                Button("Nạp tuyến mẫu") { vm.loadDemoRoute() }
-                    .buttonStyle(.bordered)
+            AdaptiveGlassContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button("Mở file .rtz") { showImporter = true }
+                        .adaptiveGlassButtonStyle(prominent: true)
+                    Button("Nạp tuyến mẫu") { vm.loadDemoRoute() }
+                        .adaptiveGlassButtonStyle()
+                }
             }
         }
         .padding(.vertical, 40)
