@@ -25,11 +25,11 @@ uniffi::setup_scaffolding!();
 
 #[derive(Debug, Error, uniffi::Error)]
 pub enum RouteFfiError {
-    #[error("RTZ XML parse error: {message}")]
-    XmlParse { message: String },
+    #[error("RTZ XML parse error: {reason}")]
+    XmlParse { reason: String },
 
-    #[error("Invalid route: {message}")]
-    InvalidRoute { message: String },
+    #[error("Invalid route: {reason}")]
+    InvalidRoute { reason: String },
 
     #[error("Invalid coordinate at WP {waypoint_id}: ({lat}, {lon})")]
     InvalidCoordinate {
@@ -38,18 +38,18 @@ pub enum RouteFfiError {
         lon: f64,
     },
 
-    #[error("Invalid subdivision config: {message}")]
-    InvalidConfig { message: String },
+    #[error("Invalid subdivision config: {reason}")]
+    InvalidConfig { reason: String },
 
-    #[error("Export failed: {message}")]
-    ExportFailed { message: String },
+    #[error("Export failed: {reason}")]
+    ExportFailed { reason: String },
 }
 
 impl From<CoreError> for RouteFfiError {
     fn from(err: CoreError) -> Self {
         match err {
-            CoreError::XmlParse(message) => Self::XmlParse { message },
-            CoreError::InvalidRoute(message) => Self::InvalidRoute { message },
+            CoreError::XmlParse(reason) => Self::XmlParse { reason },
+            CoreError::InvalidRoute(reason) => Self::InvalidRoute { reason },
             CoreError::InvalidCoordinate {
                 waypoint_id,
                 lat,
@@ -59,10 +59,10 @@ impl From<CoreError> for RouteFfiError {
                 lat,
                 lon,
             },
-            CoreError::InvalidSubdivisionConfig(message) => Self::InvalidConfig { message },
-            CoreError::Export(message) => Self::ExportFailed { message },
+            CoreError::InvalidSubdivisionConfig(reason) => Self::InvalidConfig { reason },
+            CoreError::Export(reason) => Self::ExportFailed { reason },
             CoreError::Io(e) => Self::ExportFailed {
-                message: e.to_string(),
+                reason: e.to_string(),
             },
         }
     }
