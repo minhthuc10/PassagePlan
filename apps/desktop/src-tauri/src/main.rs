@@ -12,6 +12,8 @@ fn main() {
             commands::process_rtz_desktop,
             commands::save_jrc_csv_dialog,
             commands::save_furuno_txt_dialog,
+            commands::save_rtz_dialog,
+            commands::save_xlsx_dialog,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Maritime Route Processor desktop app");

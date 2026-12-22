@@ -72,13 +72,21 @@ private const val DEMO_RTZ_XML = """<?xml version="1.0" encoding="utf-8"?>
   </waypoints>
 </route>"""
 
+private data class ComputedExports(
+    val comparison: FfiRouteComparison,
+    val jrc: String,
+    val furuno: String,
+    val rtz: String,
+    val xlsx: ByteArray,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RouteProcessorScreen(
     nightVision: Boolean,
     onToggleNightVision: () -> Unit,
     onPickRtzFile: (onLoaded: (fileName: String, xml: String) -> Unit) -> Unit,
-    onSaveExport: (fileName: String, content: String) -> Unit,
+    onSaveExport: (fileName: String, mimeType: String, bytes: ByteArray) -> Unit,
     onToast: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -90,6 +98,8 @@ fun RouteProcessorScreen(
     var comparison by remember { mutableStateOf<FfiRouteComparison?>(null) }
     var jrcPreview by remember { mutableStateOf("") }
     var furunoPreview by remember { mutableStateOf("") }
+    var rtzPreview by remember { mutableStateOf("") }
+    var xlsxBytes by remember { mutableStateOf<ByteArray?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var selectedWpId by remember { mutableStateOf<UInt?>(null) }
 
@@ -183,15 +193,19 @@ fun RouteProcessorScreen(
                 val jrcOpts = buildJrcOptions()
                 val furOpts = buildFurunoOptions()
 
-                val (cmp, jrc, fur) = withContext(Dispatchers.Default) {
+                val result = withContext(Dispatchers.Default) {
                     val c = processRtzRoute(xml, config)
                     val j = exportRouteJrcCsv(c.subdividedRoute, jrcOpts)
                     val f = exportRouteFurunoTxt(c.subdividedRoute, furOpts)
-                    Triple(c, j, f)
+                    val r = exportRouteRtzXml(c.subdividedRoute)
+                    val x = exportRouteXlsx(c.subdividedRoute)
+                    ComputedExports(c, j, f, r, x)
                 }
-                comparison = cmp
-                jrcPreview = jrc
-                furunoPreview = fur
+                comparison = result.comparison
+                jrcPreview = result.jrc
+                furunoPreview = result.furuno
+                rtzPreview = result.rtz
+                xlsxBytes = result.xlsx
                 errorText = null
             } catch (e: Exception) {
                 errorText = e.message ?: "Failed to process route"
@@ -462,21 +476,63 @@ fun RouteProcessorScreen(
                     }
                 }
 
-                // 4. Direct Export Actions
+                // 4. Direct Export Actions (JRC CSV, Furuno TXT, RTZ XML, Excel XLSX)
                 item {
                     val baseName = (fileName ?: cmp.originalRoute.name).replace(Regex("\\.[^.]+$"), "")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onSaveExport("${baseName}_JRC.csv", jrcPreview) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Xuất JRC (.csv)") }
-                        OutlinedButton(
-                            onClick = { onSaveExport("${baseName}_Furuno.txt", furunoPreview) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Xuất Furuno (.txt)") }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSaveExport(
+                                        "${baseName}_JRC.csv",
+                                        "text/csv",
+                                        jrcPreview.toByteArray(Charsets.UTF_8)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Xuất JRC (.csv)", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveExport(
+                                        "${baseName}_Furuno.txt",
+                                        "text/plain",
+                                        furunoPreview.toByteArray(Charsets.UTF_8)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Xuất Furuno (.txt)", maxLines = 1) }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    onSaveExport(
+                                        "${baseName}_Subdivided.rtz",
+                                        "application/xml",
+                                        rtzPreview.toByteArray(Charsets.UTF_8)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Xuất RTZ (.rtz)", maxLines = 1) }
+                            FilledTonalButton(
+                                onClick = {
+                                    xlsxBytes?.let { bytes ->
+                                        onSaveExport(
+                                            "${baseName}_PassagePlan.xlsx",
+                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                            bytes
+                                        )
+                                    }
+                                },
+                                enabled = xlsxBytes != null,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Xuất Excel (.xlsx)", maxLines = 1) }
+                        }
                     }
                 }
 
@@ -489,13 +545,14 @@ fun RouteProcessorScreen(
                     )
                 }
 
-                // 6. 4-Tab Bar (Waypoints, Warnings, JRC Preview, Furuno Preview)
+                // 6. 5-Tab Bar (Waypoints, Warnings, JRC Preview, Furuno Preview, RTZ Preview)
                 item {
                     PrimaryTabRow(selectedTabIndex = activeTab) {
-                        Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("Waypoints", fontSize = 12.sp) })
-                        Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("CB (${cmp.warnings.size})", fontSize = 12.sp) })
-                        Tab(selected = activeTab == 2, onClick = { activeTab = 2 }, text = { Text("JRC CSV", fontSize = 12.sp) })
-                        Tab(selected = activeTab == 3, onClick = { activeTab = 3 }, text = { Text("Furuno", fontSize = 12.sp) })
+                        Tab(selected = activeTab == 0, onClick = { activeTab = 0 }, text = { Text("WP", fontSize = 11.sp, maxLines = 1) })
+                        Tab(selected = activeTab == 1, onClick = { activeTab = 1 }, text = { Text("CB (${cmp.warnings.size})", fontSize = 11.sp, maxLines = 1) })
+                        Tab(selected = activeTab == 2, onClick = { activeTab = 2 }, text = { Text("JRC", fontSize = 11.sp, maxLines = 1) })
+                        Tab(selected = activeTab == 3, onClick = { activeTab = 3 }, text = { Text("Furuno", fontSize = 11.sp, maxLines = 1) })
+                        Tab(selected = activeTab == 4, onClick = { activeTab = 4 }, text = { Text("RTZ", fontSize = 11.sp, maxLines = 1) })
                     }
                 }
 
@@ -641,6 +698,19 @@ fun RouteProcessorScreen(
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(furunoPreview))
                                     onToast("Đã copy Furuno TXT")
+                                }
+                            )
+                        }
+                    }
+
+                    4 -> {
+                        item {
+                            ExportPreviewCard(
+                                title = "IEC 61174 Annex S (.rtz XML)",
+                                content = rtzPreview,
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(rtzPreview))
+                                    onToast("Đã copy RTZ XML")
                                 }
                             )
                         }

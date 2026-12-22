@@ -8,8 +8,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use route_core::exporter::{
-    export_furuno_txt, export_jrc_csv, format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm,
-    FurunoExportOptions, JrcExportOptions,
+    export_furuno_txt, export_jrc_csv, export_passage_xlsx, export_rtz_xml,
+    format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm, FurunoExportOptions, JrcExportOptions,
 };
 use route_core::geodesy::{subdivide_route, SubdivisionConfig, SubdivisionCriterion};
 use route_core::rtz_parser::parse_rtz_file;
@@ -94,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Export JRC CSV & Furuno TXT beside the input file
+    // Export JRC CSV, Furuno TXT, RTZ XML & Excel XLSX beside the input file
     let stem = input_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -103,6 +103,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let jrc_path = out_dir.join(format!("{stem}_JRC.csv"));
     let furuno_path = out_dir.join(format!("{stem}_Furuno.txt"));
+    let rtz_path = out_dir.join(format!("{stem}_Subdivided.rtz"));
+    let xlsx_path = out_dir.join(format!("{stem}_PassagePlan.xlsx"));
 
     fs::write(
         &jrc_path,
@@ -112,10 +114,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &furuno_path,
         export_furuno_txt(&cmp.subdivided_route, &FurunoExportOptions::default())?,
     )?;
+    fs::write(&rtz_path, export_rtz_xml(&cmp.subdivided_route)?)?;
+    fs::write(&xlsx_path, export_passage_xlsx(&cmp.subdivided_route)?)?;
 
     println!("\nExported:");
     println!("  JRC CSV    -> {}", jrc_path.display());
     println!("  Furuno TXT -> {}", furuno_path.display());
+    println!("  RTZ XML    -> {}", rtz_path.display());
+    println!("  Excel XLSX -> {}", xlsx_path.display());
 
     Ok(())
 }

@@ -7,8 +7,8 @@ use thiserror::Error;
 
 use route_core::error::CoreError;
 use route_core::exporter::{
-    export_furuno_txt, export_jrc_csv, format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm,
-    FurunoExportOptions, JrcExportOptions,
+    export_furuno_txt, export_jrc_csv, export_passage_xlsx, export_rtz_xml,
+    format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm, FurunoExportOptions, JrcExportOptions,
 };
 use route_core::geodesy::{
     subdivide_route, ComputedLeg, GeoPoint, RouteComparison, SubdivisionConfig,
@@ -277,6 +277,20 @@ pub fn export_route_furuno_txt(
         etd_minute: options.etd_minute,
     };
     Ok(export_furuno_txt(&core_route, &core_opts)?)
+}
+
+/// Exports a route to IEC 61174 Annex S `.rtz` XML format.
+#[uniffi::export]
+pub fn export_route_rtz_xml(route: FfiRoute) -> Result<String, RouteFfiError> {
+    let core_route: Route = route.into();
+    Ok(export_rtz_xml(&core_route)?)
+}
+
+/// Exports a route to an Excel `.xlsx` workbook matching the Passage Plan waypoint template.
+#[uniffi::export]
+pub fn export_route_xlsx(route: FfiRoute) -> Result<Vec<u8>, RouteFfiError> {
+    let core_route: Route = route.into();
+    Ok(export_passage_xlsx(&core_route)?)
 }
 
 // ---------------------------------------------------------------------------

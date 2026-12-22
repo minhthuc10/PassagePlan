@@ -5,8 +5,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use route_core::exporter::{
-    export_furuno_txt, export_jrc_csv, format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm,
-    FurunoExportOptions, JrcExportOptions,
+    export_furuno_txt, export_jrc_csv, export_passage_xlsx, export_rtz_xml,
+    format_lat_dd_mm_mmm, format_lon_ddd_mm_mmm, FurunoExportOptions, JrcExportOptions,
 };
 use route_core::geodesy::{subdivide_route, RouteComparison, SubdivisionConfig};
 use route_core::rtz_parser::{parse_rtz_str, Route};
@@ -34,6 +34,7 @@ pub struct DesktopProcessResponse {
     pub formatted_coords: Vec<FormattedWaypointCoord>,
     pub jrc_preview: String,
     pub furuno_preview: String,
+    pub rtz_preview: String,
 }
 
 #[tauri::command]
@@ -113,6 +114,8 @@ pub fn process_rtz_desktop(
         .map_err(|e| e.to_string())?;
     let furuno_preview = export_furuno_txt(&comparison.subdivided_route, &furuno_opts)
         .map_err(|e| e.to_string())?;
+    let rtz_preview =
+        export_rtz_xml(&comparison.subdivided_route).map_err(|e| e.to_string())?;
 
     Ok(DesktopProcessResponse {
         comparison,
@@ -120,6 +123,7 @@ pub fn process_rtz_desktop(
         formatted_coords,
         jrc_preview,
         furuno_preview,
+        rtz_preview,
     })
 }
 
@@ -175,6 +179,54 @@ pub fn save_furuno_txt_dialog(
     match picked {
         Some(path) => {
             fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub fn save_rtz_dialog(default_name: String, route: Route) -> Result<Option<String>, String> {
+    let content = export_rtz_xml(&route).map_err(|e| e.to_string())?;
+    let suggested = if default_name.to_ascii_lowercase().ends_with(".rtz") {
+        default_name
+    } else {
+        format!("{default_name}_Subdivided.rtz")
+    };
+
+    let picked = rfd::FileDialog::new()
+        .set_title("Export IEC 61174 Route (.rtz)")
+        .set_file_name(&suggested)
+        .add_filter("IEC 61174 Route (*.rtz)", &["rtz"])
+        .save_file();
+
+    match picked {
+        Some(path) => {
+            fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub fn save_xlsx_dialog(default_name: String, route: Route) -> Result<Option<String>, String> {
+    let bytes = export_passage_xlsx(&route).map_err(|e| e.to_string())?;
+    let suggested = if default_name.to_ascii_lowercase().ends_with(".xlsx") {
+        default_name
+    } else {
+        format!("{default_name}_PassagePlan.xlsx")
+    };
+
+    let picked = rfd::FileDialog::new()
+        .set_title("Export Passage Plan Excel (.xlsx)")
+        .set_file_name(&suggested)
+        .add_filter("Excel Workbook (*.xlsx)", &["xlsx"])
+        .save_file();
+
+    match picked {
+        Some(path) => {
+            fs::write(&path, &bytes).map_err(|e| e.to_string())?;
             Ok(Some(path.to_string_lossy().to_string()))
         }
         None => Ok(None),

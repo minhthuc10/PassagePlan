@@ -107,6 +107,8 @@
       state.data = res;
       $("btnExportJrc").disabled = false;
       $("btnExportFuruno").disabled = false;
+      $("btnExportRtz").disabled = false;
+      $("btnExportXlsx").disabled = false;
       renderAll(resetView);
       setStatus(
         `Đã xử lý ${res.comparison.subdivided_route.waypoints.length} WP (+${res.comparison.added_waypoints_count} WP mới).`,
@@ -130,7 +132,7 @@
   // Rendering
   function renderAll(resetView) {
     if (!state.data) return;
-    const { comparison: cmp, warnings, jrc_preview, furuno_preview } = state.data;
+    const { comparison: cmp, warnings, jrc_preview, furuno_preview, rtz_preview } = state.data;
 
     // KPIs
     $("kpiWps").textContent = `${cmp.original_route.waypoints.length} → ${cmp.subdivided_route.waypoints.length}`;
@@ -159,6 +161,7 @@
     renderWarnings(warnings);
     $("jrcPreviewText").textContent = jrc_preview;
     $("furunoPreviewText").textContent = furuno_preview;
+    $("rtzPreviewText").textContent = rtz_preview;
 
     elMapEmpty.style.display = "none";
     if (resetView) {
@@ -509,6 +512,34 @@
     }
   });
 
+  $("btnExportRtz").addEventListener("click", async () => {
+    if (!invoke || !state.data) return;
+    try {
+      const base = (state.fileName || "route").replace(/\.[^.]+$/, "");
+      const saved = await invoke("save_rtz_dialog", {
+        defaultName: base,
+        route: state.data.comparison.subdivided_route,
+      });
+      if (saved) setStatus(`Đã lưu RTZ: ${saved}`, "ok");
+    } catch (err) {
+      setStatus(`Lỗi xuất RTZ: ${err}`, "err");
+    }
+  });
+
+  $("btnExportXlsx").addEventListener("click", async () => {
+    if (!invoke || !state.data) return;
+    try {
+      const base = (state.fileName || "route").replace(/\.[^.]+$/, "");
+      const saved = await invoke("save_xlsx_dialog", {
+        defaultName: base,
+        route: state.data.comparison.subdivided_route,
+      });
+      if (saved) setStatus(`Đã lưu Excel XLSX: ${saved}`, "ok");
+    } catch (err) {
+      setStatus(`Lỗi xuất Excel XLSX: ${err}`, "err");
+    }
+  });
+
   $("btnNightMode").addEventListener("click", () => {
     const html = document.documentElement;
     const isNight = html.getAttribute("data-theme") === "night";
@@ -608,6 +639,12 @@
     if (!state.data) return;
     await navigator.clipboard.writeText(state.data.furuno_preview);
     setStatus("Đã copy nội dung Furuno TXT vào clipboard.", "ok");
+  });
+
+  $("btnCopyRtz").addEventListener("click", async () => {
+    if (!state.data) return;
+    await navigator.clipboard.writeText(state.data.rtz_preview);
+    setStatus("Đã copy nội dung RTZ XML vào clipboard.", "ok");
   });
 
   // Map Zoom & Pan
