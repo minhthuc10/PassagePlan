@@ -37,6 +37,8 @@
         <button class="btn btn-primary" id="btnOpenRtz">Mở file .rtz</button>
         <button class="btn btn-success" id="btnExportJrc" disabled>Xuất JRC (.csv)</button>
         <button class="btn btn-accent" id="btnExportFuruno" disabled>Xuất Furuno (.txt)</button>
+        <button class="btn btn-secondary" id="btnExportRtz" disabled>Xuất RTZ (.rtz)</button>
+        <button class="btn btn-secondary" id="btnExportXlsx" disabled>Xuất Excel (.xlsx)</button>
         <button class="btn btn-ghost" id="btnNightMode" title="Chế độ buồng lái ban đêm (Red/Black Night Vision)">
           Night Vision
         </button>
@@ -231,6 +233,7 @@
               <button class="tab-btn" data-tab="warnings">Cảnh báo an toàn <span class="badge" id="warnBadge">0</span></button>
               <button class="tab-btn" data-tab="jrc">Preview JRC CSV</button>
               <button class="tab-btn" data-tab="furuno">Preview Furuno TXT</button>
+              <button class="tab-btn" data-tab="rtz">Preview RTZ XML</button>
             </div>
             <div class="table-filters" id="tableFilters">
               <input type="search" id="searchWp" placeholder="Tìm WP / tên..." />
@@ -287,6 +290,14 @@
               <button class="btn-mini" id="btnCopyFuruno">Copy TXT</button>
             </div>
             <pre class="code-preview" id="furunoPreviewText">Chưa có dữ liệu.</pre>
+          </div>
+
+          <div class="tab-content" id="tab-rtz">
+            <div class="preview-toolbar">
+              <span>Định dạng chuẩn IEC 61174 Annex S (.rtz XML) sau khi chia Waypoints</span>
+              <button class="btn-mini" id="btnCopyRtz">Copy RTZ</button>
+            </div>
+            <pre class="code-preview" id="rtzPreviewText">Chưa có dữ liệu.</pre>
           </div>
         </section>
       </main>

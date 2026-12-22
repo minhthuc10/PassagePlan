@@ -9,6 +9,7 @@ pub mod error;
 pub mod exporter;
 pub mod geodesy;
 pub mod rtz_parser;
+mod xlsx_writer;
 
 use serde::{Deserialize, Serialize};
 

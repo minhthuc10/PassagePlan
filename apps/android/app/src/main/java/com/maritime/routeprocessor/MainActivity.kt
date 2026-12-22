@@ -1,11 +1,16 @@
 package com.maritime.routeprocessor
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -19,10 +24,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.maritime.routeprocessor.ui.RouteProcessorScreen
 
+private class CreateExportDocumentContract : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: Context, input: Pair<String, String>): Intent {
+        val (fileName, mimeType) = input
+        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType
+            putExtra(Intent.EXTRA_TITLE, fileName)
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? {
+        return if (resultCode == Activity.RESULT_OK) intent?.data else null
+    }
+}
+
 class MainActivity : ComponentActivity() {
 
     private var onRtzLoaded: ((fileName: String, xml: String) -> Unit)? = null
-    private var pendingExportContent: String? = null
+    private var pendingExportBytes: ByteArray? = null
     private var nightVisionMode by mutableStateOf(false)
 
     private val openRtzLauncher =
@@ -46,18 +66,18 @@ class MainActivity : ComponentActivity() {
         }
 
     private val createExportLauncher =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-            val content = pendingExportContent ?: return@registerForActivityResult
+        registerForActivityResult(CreateExportDocumentContract()) { uri ->
+            val bytes = pendingExportBytes ?: return@registerForActivityResult
             if (uri == null) return@registerForActivityResult
             try {
                 contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(content.toByteArray(Charsets.UTF_8))
+                    stream.write(bytes)
                 }
                 Toast.makeText(this, "Export saved successfully", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
-                pendingExportContent = null
+                pendingExportBytes = null
             }
         }
 
@@ -99,9 +119,9 @@ class MainActivity : ComponentActivity() {
                         onRtzLoaded = callback
                         openRtzLauncher.launch(arrayOf("*/*"))
                     },
-                    onSaveExport = { fileName, content ->
-                        pendingExportContent = content
-                        createExportLauncher.launch(fileName)
+                    onSaveExport = { fileName, mimeType, bytes ->
+                        pendingExportBytes = bytes
+                        createExportLauncher.launch(fileName to mimeType)
                     },
                     onToast = { msg ->
                         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

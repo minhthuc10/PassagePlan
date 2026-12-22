@@ -346,10 +346,126 @@ pub fn export_furuno_txt(route: &Route, options: &FurunoExportOptions) -> CoreRe
     Ok(lines.join("\r\n"))
 }
 
+// ---------------------------------------------------------------------------
+// IEC 61174 Annex S RTZ XML Exporter
+// ---------------------------------------------------------------------------
+
+/// Exports a route (e.g. after waypoint subdivision) into standard IEC 61174 Annex S `.rtz` XML.
+pub fn export_rtz_xml(route: &Route) -> CoreResult<String> {
+    if route.waypoints.is_empty() {
+        return Err(CoreError::Export(
+            "Cannot export empty route to RTZ XML".to_string(),
+        ));
+    }
+
+    let (version, xmlns) = match route.version.trim() {
+        "1.2" => ("1.2", "http://www.cirm.org/RTZ/1/2"),
+        "1.1" => ("1.1", "http://www.cirm.org/RTZ/1/1"),
+        _ => ("1.0", "http://www.cirm.org/RTZ/1/0"),
+    };
+
+    let mut out = String::with_capacity(route.waypoints.len() * 160 + 320);
+    out.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
+    out.push_str(&format!(
+        "<route version=\"{version}\" xmlns=\"{xmlns}\">\r\n"
+    ));
+
+    // <routeInfo ... />
+    out.push_str(&format!(
+        "  <routeInfo routeName=\"{}\"",
+        escape_xml_attr(&route.name)
+    ));
+    if let Some(ref author) = route.author {
+        let trimmed = author.trim();
+        if !trimmed.is_empty() {
+            out.push_str(&format!(" routeAuthor=\"{}\"", escape_xml_attr(trimmed)));
+        }
+    }
+    if let Some(ref vessel) = route.vessel_name {
+        let trimmed = vessel.trim();
+        if !trimmed.is_empty() {
+            out.push_str(&format!(" vesselName=\"{}\"", escape_xml_attr(trimmed)));
+        }
+    }
+    out.push_str(" />\r\n");
+
+    out.push_str("  <waypoints>\r\n");
+    for (idx, wp) in route.waypoints.iter().enumerate() {
+        let seq_id = idx + 1;
+        out.push_str(&format!("    <waypoint id=\"{seq_id}\""));
+        if !wp.name.trim().is_empty() {
+            out.push_str(&format!(" name=\"{}\"", escape_xml_attr(wp.name.trim())));
+        }
+        if let Some(radius) = wp.leg.turn_radius_nm {
+            if radius.is_finite() && radius > 0.0 {
+                out.push_str(&format!(" radius=\"{radius:.2}\""));
+            }
+        }
+        out.push_str(">\r\n");
+        out.push_str(&format!(
+            "      <position lat=\"{:.7}\" lon=\"{:.7}\" />\r\n",
+            wp.lat, wp.lon
+        ));
+
+        // IEC 61174 Annex S: <leg> describes the incoming leg (WP[i-1] -> WP[i]).
+        if idx > 0 {
+            let geom = match wp.leg.geometry_type {
+                GeometryType::Loxodrome => "Loxodrome",
+                GeometryType::Orthodrome => "Orthodrome",
+            };
+            out.push_str(&format!("      <leg geometryType=\"{geom}\""));
+            if let Some(port_xtd) = wp.leg.port_xtd_nm {
+                if port_xtd.is_finite() && port_xtd >= 0.0 {
+                    out.push_str(&format!(" portsideXTD=\"{port_xtd:.2}\""));
+                }
+            }
+            if let Some(stbd_xtd) = wp.leg.starboard_xtd_nm {
+                if stbd_xtd.is_finite() && stbd_xtd >= 0.0 {
+                    out.push_str(&format!(" starboardXTD=\"{stbd_xtd:.2}\""));
+                }
+            }
+            if let Some(speed) = wp.leg.speed_knots {
+                if speed.is_finite() && speed > 0.0 {
+                    out.push_str(&format!(" speedMax=\"{speed:.1}\""));
+                }
+            }
+            out.push_str(" />\r\n");
+        }
+
+        out.push_str("    </waypoint>\r\n");
+    }
+    out.push_str("  </waypoints>\r\n");
+    out.push_str("</route>\r\n");
+
+    Ok(out)
+}
+
+fn escape_xml_attr(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Excel XLSX Passage Plan Exporter (matching shipboard template)
+// ---------------------------------------------------------------------------
+
+pub use crate::xlsx_writer::export_passage_xlsx;
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rtz_parser::{LegInfo, Waypoint};
+    use crate::rtz_parser::{parse_rtz_str, LegInfo, Waypoint};
 
     #[test]
     fn formats_coordinates_with_rollover() {
@@ -442,5 +558,119 @@ mod tests {
             lines[6],
             "        \t02 34.016 S\t044 23.243 W\tRHUMBLINE\t00.2\t00500\t010.0\t000.0\t020.0\t313.2\t00000.49\t00000.0\t00000.0\t00000\t00000\t0000.00.00\t00:00"
         );
+    }
+
+    #[test]
+    fn rtz_xml_round_trips_cleanly() {
+        let route = Route {
+            name: "Sao Luiz & Qingdao".into(),
+            version: "1.1".into(),
+            author: Some("2/O".into()),
+            vessel_name: Some("MV Test".into()),
+            waypoints: vec![
+                Waypoint {
+                    id: 10,
+                    name: "Departure <1>".into(),
+                    lat: 22.0 + 40.66 / 60.0,
+                    lon: 69.0 + 37.51 / 60.0,
+                    leg: LegInfo {
+                        geometry_type: GeometryType::Loxodrome,
+                        turn_radius_nm: Some(0.5),
+                        speed_knots: Some(14.0),
+                        port_xtd_nm: Some(0.2),
+                        starboard_xtd_nm: Some(0.2),
+                    },
+                    is_generated: false,
+                    is_vertex: false,
+                },
+                Waypoint {
+                    id: 20,
+                    name: "Long 70".into(),
+                    lat: 22.0 + 38.90 / 60.0,
+                    lon: 69.0 + 38.27 / 60.0,
+                    leg: LegInfo {
+                        geometry_type: GeometryType::Loxodrome,
+                        turn_radius_nm: Some(1.0),
+                        speed_knots: Some(14.0),
+                        port_xtd_nm: Some(0.25),
+                        starboard_xtd_nm: Some(0.30),
+                    },
+                    is_generated: true,
+                    is_vertex: false,
+                },
+            ],
+        };
+
+        let xml = export_rtz_xml(&route).expect("valid RTZ XML");
+        assert!(xml.contains("xmlns=\"http://www.cirm.org/RTZ/1/1\""));
+        assert!(xml.contains("routeName=\"Sao Luiz &amp; Qingdao\""));
+
+        let parsed = parse_rtz_str(&xml).expect("round-trip parse");
+        assert_eq!(parsed.name, "Sao Luiz & Qingdao");
+        assert_eq!(parsed.version, "1.1");
+        assert_eq!(parsed.waypoints.len(), 2);
+        assert_eq!(parsed.waypoints[0].id, 1);
+        assert_eq!(parsed.waypoints[0].name, "Departure <1>");
+        assert_eq!(parsed.waypoints[1].id, 2);
+        assert_eq!(parsed.waypoints[1].name, "Long 70");
+        assert!((parsed.waypoints[1].lat - route.waypoints[1].lat).abs() < 1e-6);
+        assert!((parsed.waypoints[1].lon - route.waypoints[1].lon).abs() < 1e-6);
+        assert_eq!(parsed.waypoints[1].leg.port_xtd_nm, Some(0.25));
+        assert_eq!(parsed.waypoints[1].leg.starboard_xtd_nm, Some(0.30));
+        assert_eq!(parsed.waypoints[1].leg.speed_knots, Some(14.0));
+    }
+
+    #[test]
+    fn passage_xlsx_produces_valid_ooxml_matching_template() {
+        let route = Route {
+            name: "Template Check".into(),
+            version: "1.0".into(),
+            author: None,
+            vessel_name: None,
+            waypoints: vec![
+                Waypoint {
+                    id: 1,
+                    name: "WP1".into(),
+                    lat: 22.0 + 40.66 / 60.0,
+                    lon: 69.0 + 37.51 / 60.0,
+                    leg: LegInfo::default(),
+                    is_generated: false,
+                    is_vertex: false,
+                },
+                Waypoint {
+                    id: 2,
+                    name: "WP2".into(),
+                    lat: 22.0 + 38.90 / 60.0,
+                    lon: 69.0 + 38.27 / 60.0,
+                    leg: LegInfo::default(),
+                    is_generated: false,
+                    is_vertex: false,
+                },
+                Waypoint {
+                    id: 3,
+                    name: "WP3".into(),
+                    lat: 22.0 + 36.89 / 60.0,
+                    lon: 69.0 + 38.02 / 60.0,
+                    leg: LegInfo::default(),
+                    is_generated: false,
+                    is_vertex: false,
+                },
+            ],
+        };
+
+        let bytes = export_passage_xlsx(&route).expect("valid xlsx");
+        // Starts with ZIP PK\x03\x04 local file header signature
+        assert_eq!(&bytes[0..4], b"PK\x03\x04");
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("WP NO"));
+        assert!(text.contains("Latitude"));
+        assert!(text.contains("Longitude"));
+        assert!(text.contains("Course"));
+        assert!(text.contains("Dis. To Next WPT"));
+        assert!(text.contains("DTG(NM)"));
+        assert!(text.contains(r#"<mergeCell ref="B1:D1"/>"#));
+        assert!(text.contains(r#"<mergeCell ref="E1:G1"/>"#));
+        // Final waypoint row 4 has empty Course/Dis cells and 0 DTG
+        assert!(text.contains(r#"<c r="H4" s="3"/><c r="I4" s="3"/><c r="J4" s="3"><v>0</v></c>"#));
     }
 }

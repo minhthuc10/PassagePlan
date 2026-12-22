@@ -17,10 +17,11 @@ enum IosWpFilterMode: String, CaseIterable, Identifiable {
 }
 
 enum IosWorkspaceTab: String, CaseIterable, Identifiable {
-    case waypoints = "Waypoints"
-    case warnings = "Cảnh báo"
-    case jrc = "JRC CSV"
+    case waypoints = "WP"
+    case warnings = "CB"
+    case jrc = "JRC"
     case furuno = "Furuno"
+    case rtz = "RTZ"
     var id: String { rawValue }
 }
 
@@ -68,8 +69,11 @@ final class RouteProcessorViewModel: ObservableObject {
     @Published var comparison: FfiRouteComparison?
     @Published var jrcPreview: String = ""
     @Published var furunoPreview: String = ""
+    @Published var rtzPreview: String = ""
     @Published var jrcFileURL: URL?
     @Published var furunoFileURL: URL?
+    @Published var rtzFileURL: URL?
+    @Published var xlsxFileURL: URL?
     @Published var errorMessage: String?
     @Published var statusBanner: String?
     @Published var selectedWpId: UInt32?
@@ -162,15 +166,20 @@ final class RouteProcessorViewModel: ObservableObject {
             let cmp = try processRtzRoute(xmlContent: xml, config: config)
             let jrc = try exportRouteJrcCsv(route: cmp.subdividedRoute, options: buildJrcOptions())
             let fur = try exportRouteFurunoTxt(route: cmp.subdividedRoute, options: buildFurunoOptions())
+            let rtz = try exportRouteRtzXml(route: cmp.subdividedRoute)
+            let xlsxData = try exportRouteXlsx(route: cmp.subdividedRoute)
 
             comparison = cmp
             jrcPreview = jrc
             furunoPreview = fur
+            rtzPreview = rtz
             errorMessage = nil
 
             let base = ((fileName ?? cmp.originalRoute.name) as NSString).deletingPathExtension
             jrcFileURL = writeTempExport(fileName: "\(base)_JRC.csv", content: jrc)
             furunoFileURL = writeTempExport(fileName: "\(base)_Furuno.txt", content: fur)
+            rtzFileURL = writeTempExport(fileName: "\(base)_Subdivided.rtz", content: rtz)
+            xlsxFileURL = writeTempBinaryExport(fileName: "\(base)_PassagePlan.xlsx", data: xlsxData)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -214,6 +223,13 @@ final class RouteProcessorViewModel: ObservableObject {
         let safe = fileName.replacingOccurrences(of: "/", with: "_")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe)
         try? content.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    private func writeTempBinaryExport(fileName: String, data: Data) -> URL? {
+        let safe = fileName.replacingOccurrences(of: "/", with: "_")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe)
+        try? data.write(to: url, options: .atomic)
         return url
     }
 }
@@ -466,26 +482,48 @@ struct RouteProcessorView: View {
 
     private var exportActionButtons: some View {
         AdaptiveGlassContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                if let jrcURL = vm.jrcFileURL {
-                    ShareLink(item: jrcURL) {
-                        Label("Xuất JRC (.csv)", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    if let jrcURL = vm.jrcFileURL {
+                        ShareLink(item: jrcURL) {
+                            Label("Xuất JRC (.csv)", systemImage: "square.and.arrow.up")
+                                .font(.caption.bold())
+                                .frame(maxWidth: .infinity)
+                        }
+                        .adaptiveGlassButtonStyle(prominent: true)
                     }
-                    .adaptiveGlassButtonStyle(prominent: true)
+                    if let furURL = vm.furunoFileURL {
+                        ShareLink(item: furURL) {
+                            Label("Xuất Furuno (.txt)", systemImage: "square.and.arrow.up")
+                                .font(.caption.bold())
+                                .frame(maxWidth: .infinity)
+                        }
+                        .adaptiveGlassButtonStyle()
+                    }
                 }
-                if let furURL = vm.furunoFileURL {
-                    ShareLink(item: furURL) {
-                        Label("Xuất Furuno (.txt)", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    if let rtzURL = vm.rtzFileURL {
+                        ShareLink(item: rtzURL) {
+                            Label("Xuất RTZ (.rtz)", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                                .font(.caption.bold())
+                                .frame(maxWidth: .infinity)
+                        }
+                        .adaptiveGlassButtonStyle()
                     }
-                    .adaptiveGlassButtonStyle()
+                    if let xlsxURL = vm.xlsxFileURL {
+                        ShareLink(item: xlsxURL) {
+                            Label("Xuất Excel (.xlsx)", systemImage: "tablecells")
+                                .font(.caption.bold())
+                                .frame(maxWidth: .infinity)
+                        }
+                        .adaptiveGlassButtonStyle()
+                    }
                 }
             }
         }
     }
 
-    // MARK: - 4-Tab Workspace
+    // MARK: - 5-Tab Workspace
 
     private func workspaceTabsSection(_ cmp: FfiRouteComparison) -> some View {
         VStack(spacing: 10) {
@@ -509,6 +547,8 @@ struct RouteProcessorView: View {
                 previewBox(title: "JRC ECDIS CSV (17 cột, CRLF)", content: vm.jrcPreview)
             case .furuno:
                 previewBox(title: "Furuno ECDIS TXT (Tab-delimited, NAME 8 ký tự)", content: vm.furunoPreview)
+            case .rtz:
+                previewBox(title: "IEC 61174 Annex S (.rtz XML)", content: vm.rtzPreview)
             }
         }
         .padding(12)
