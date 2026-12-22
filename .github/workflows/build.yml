@@ -7,6 +7,15 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      ios_runner:
+        description: "macOS runner for iOS IPA build"
+        type: choice
+        default: xcode-27
+        options:
+          - xcode-27
+          - macos-26
+          - macos-26-intel
 
 jobs:
   build-android:
@@ -74,8 +83,8 @@ jobs:
           path: artifacts/PassagePlan-Android.apk
 
   build-ios:
-    name: Build iOS IPA (Unsigned - macOS 26 / Xcode 26 / iOS 26 SDK)
-    runs-on: macos-26-intel
+    name: Build iOS IPA (Unsigned - Mac arm64 / Xcode 27 / iOS 27 SDK)
+    runs-on: ${{ inputs.ios_runner || 'xcode-27' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
