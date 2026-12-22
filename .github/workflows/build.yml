@@ -74,16 +74,16 @@ jobs:
           path: artifacts/PassagePlan-Android.apk
 
   build-ios:
-    name: Build iOS IPA (Unsigned - Xcode 27 / iOS 27 SDK)
-    runs-on: xcode-27
+    name: Build iOS IPA (Unsigned - macOS 26 / Xcode 26 / iOS 26 SDK)
+    runs-on: macos-26-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select latest stable Xcode 27 & verify macOS / iOS 27 SDK
+      - name: Select latest stable Xcode (26/27) & verify macOS / iOS SDK
         run: |
           SELECTED_XCODE=""
-          for app in $(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V -r); do
+          for app in $(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | sort -V -r); do
             REAL_APP=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$app")
             case "$(basename "$REAL_APP" | tr '[:upper:]' '[:lower:]')" in
               *beta*|*release_candidate*|*rc*) continue ;;
