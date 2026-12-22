@@ -2,21 +2,21 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-private enum IosCriterionMode: String, CaseIterable, Identifiable {
+enum IosCriterionMode: String, CaseIterable, Identifiable {
     case longitude = "Kinh độ (°)"
     case latitude = "Vĩ độ (°)"
     case distance = "Cự ly (NM)"
     var id: String { rawValue }
 }
 
-private enum IosWpFilterMode: String, CaseIterable, Identifiable {
+enum IosWpFilterMode: String, CaseIterable, Identifiable {
     case all = "Tất cả"
     case generated = "Mới chia"
     case named = "Có tên"
     var id: String { rawValue }
 }
 
-private enum IosWorkspaceTab: String, CaseIterable, Identifiable {
+enum IosWorkspaceTab: String, CaseIterable, Identifiable {
     case waypoints = "Waypoints"
     case warnings = "Cảnh báo"
     case jrc = "JRC CSV"
